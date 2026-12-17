@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Zane Prototype</title>
+<style>
+  html,body{margin:0;height:100%;overflow:hidden;background:#87b5d6;font-family:system-ui,sans-serif}
+  #hud{position:fixed;left:14px;bottom:14px;color:#fff;background:rgba(0,0,0,.45);
+       padding:10px 14px;border-radius:10px;font-size:15px;line-height:1.5;user-select:none}
+  #hud b{color:#bfe3ff}
+  #loading{position:fixed;inset:0;display:grid;place-items:center;color:#fff;
+           background:#87b5d6;font-size:20px}
+#touch{display:none}
+@media(pointer:coarse){#touch{display:block}#hud{display:none}}
+#joy{position:fixed;left:22px;bottom:26px;width:124px;height:124px;border-radius:50%;background:rgba(255,255,255,.18);border:2px solid rgba(255,255,255,.5);touch-action:none;z-index:5}
+#stick{position:absolute;left:42px;top:42px;width:40px;height:40px;border-radius:50%;background:rgba(255,255,255,.75)}
+.tbtn{position:fixed;width:64px;height:64px;border-radius:50%;background:rgba(0,0,0,.4);color:#fff;border:2px solid rgba(255,255,255,.6);font-size:13px;z-index:5;touch-action:none}
+#btnJump{right:24px;bottom:96px}#btnSpin{right:100px;bottom:26px;background:rgba(80,180,255,.5)}#btnRun{right:24px;bottom:176px}
+</style>
+<script type="importmap">
+{"imports":{"three":"./vendor/three.module.js"}}
+</script>
+</head>
+<body>
+<div id="loading">Loading Zane + NINJAGO City…</div>
+<div id="hud"><b>WASD</b> move &nbsp; <b>Shift</b> fast run &nbsp; <b>N</b> ninja run &nbsp; <b>Space</b> jump ×2<br>
+<b>F</b> front flip (A/D+F side) &nbsp; <b>G</b> back flip &nbsp; <b>Q</b> roll &nbsp; <b>E</b> slide &nbsp; <b>R+WASD</b> Spinjitzu (move while spinning)<br>
+<b>V</b> sneak &nbsp; <b>C</b> crouch &nbsp; <b>B</b> block &nbsp; <b>T</b> turn<br>
+<b>H</b> climb wall (near building, W/S up/down, Space jump off) &nbsp; <b>L</b> wall run &nbsp; <b>Drag</b> camera &nbsp; <b>Wheel</b> zoom</div>
+<div id="touch"><div id="joy"><div id="stick"></div></div>
+<button class="tbtn" id="btnJump">JUMP</button><button class="tbtn" id="btnSpin">SPIN</button><button class="tbtn" id="btnRun">RUN</button></div>
+<script>
+const kd=c=>dispatchEvent(new KeyboardEvent('keydown',{code:c}));
+const ku=c=>dispatchEvent(new KeyboardEvent('keyup',{code:c}));
+const joy=document.getElementById('joy'),stick=document.getElementById('stick');let joyId=null;const held=new Set();
+function setKeys(want){for(const c of['KeyW','KeyA','KeyS','KeyD']){const on=want.includes(c);if(on&&!held.has(c)){held.add(c);kd(c)}if(!on&&held.has(c)){held.delete(c);ku(c)}}}
+joy.addEventListener('pointerdown',e=>{joyId=e.pointerId;joy.setPointerCapture(e.pointerId);move(e)});
+joy.addEventListener('pointermove',e=>{if(e.pointerId===joyId)move(e)});
+function move(e){const r=joy.getBoundingClientRect();let dx=e.clientX-(r.left+62),dy=e.clientY-(r.top+62);const d=Math.hypot(dx,dy);if(d>44){dx*=44/d;dy*=44/d}stick.style.transform=`translate(${dx}px,${dy}px)`;const want=[];if(dy<-14)want.push('KeyW');if(dy>14)want.push('KeyS');if(dx<-14)want.push('KeyA');if(dx>14)want.push('KeyD');setKeys(want)}
+const joyEnd=()=>{joyId=null;stick.style.transform='';setKeys([])};
+joy.addEventListener('pointerup',joyEnd);joy.addEventListener('pointercancel',joyEnd);
+function hold(id,code){const b=document.getElementById(id);b.addEventListener('pointerdown',e=>{e.preventDefault();kd(code)});['pointerup','pointercancel','pointerleave'].forEach(ev=>b.addEventListener(ev,()=>ku(code)))}
+hold('btnJump','Space');hold('btnSpin','KeyR');
+let runOn=false;document.getElementById('btnRun').addEventListener('pointerdown',e=>{e.preventDefault();runOn=!runOn;runOn?kd('ShiftLeft'):ku('ShiftLeft');e.target.style.background=runOn?'rgba(255,200,60,.7)':'rgba(0,0,0,.4)'});
+</script>
+<script type="module" src="./main.js"></script>
+</body>
+</html>

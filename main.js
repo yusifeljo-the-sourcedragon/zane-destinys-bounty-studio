@@ -80,8 +80,8 @@ for(let i=0;i<10;i++){
 const cityLoader = new GLTFLoader();
 cityLoader.setMeshoptDecoder(MeshoptDecoder);
 async function loadCityParts(){
-  const parts=['00','01','02','03']; const bufs=[];
-  for(const p of parts){ const r=await fetch('./assets/city.glb.part'+p); if(!r.ok) throw new Error('city part '+p); bufs.push(await r.arrayBuffer()); }
+  const parts=['00','01','02','03','04','05','06']; const bufs=[];
+  for(const p of parts){ const r=await fetch('./assets/city20.part'+p); if(!r.ok) throw new Error('city part '+p); bufs.push(await r.arrayBuffer()); }
   const total=bufs.reduce((a,b)=>a+b.byteLength,0); const all=new Uint8Array(total); let off=0;
   for(const b of bufs){ all.set(new Uint8Array(b),off); off+=b.byteLength; }
   return cityLoader.parseAsync(all.buffer,'./assets/');

@@ -9,8 +9,10 @@
   #hud{position:fixed;left:14px;bottom:14px;color:#fff;background:rgba(0,0,0,.45);
        padding:10px 14px;border-radius:10px;font-size:15px;line-height:1.5;user-select:none}
   #hud b{color:#bfe3ff}
-  #loading{position:fixed;inset:0;display:grid;place-items:center;color:#fff;
-           background:#87b5d6;font-size:20px}
+  #loading{position:fixed;inset:0;display:flex;flex-direction:column;gap:14px;align-items:center;justify-content:center;color:#fff;
+           background:#87b5d6;font-size:20px;z-index:10}
+  #loadwrap{width:min(320px,80vw);height:10px;border-radius:6px;background:rgba(255,255,255,.35);overflow:hidden}
+  #loadbar{height:100%;width:0%;background:#fff;border-radius:6px;transition:width .2s}
 #touch{display:none}
 @media(pointer:coarse){#touch{display:block}#hud{display:none}}
 #joy{position:fixed;left:22px;bottom:26px;width:124px;height:124px;border-radius:50%;background:rgba(255,255,255,.18);border:2px solid rgba(255,255,255,.5);touch-action:none;z-index:5}
@@ -23,7 +25,7 @@
 </script>
 </head>
 <body>
-<div id="loading">Loading Zane + NINJAGO City…</div>
+<div id="loading"><div id="loadtxt">Loading Zane + NINJAGO City…</div><div id="loadwrap"><div id="loadbar"></div></div></div>
 <div id="hud"><b>WASD</b> move &nbsp; <b>Shift</b> fast run &nbsp; <b>N</b> ninja run &nbsp; <b>Space</b> jump ×2<br>
 <b>F</b> front flip (A/D+F side) &nbsp; <b>G</b> back flip &nbsp; <b>Q</b> roll &nbsp; <b>E</b> slide &nbsp; <b>R+WASD</b> Spinjitzu (move while spinning)<br>
 <b>V</b> sneak &nbsp; <b>C</b> crouch &nbsp; <b>B</b> block &nbsp; <b>T</b> turn<br>

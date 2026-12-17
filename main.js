@@ -7,10 +7,14 @@ import { UnrealBloomPass } from './vendor/UnrealBloomPass.js';
 import { OutputPass } from './vendor/OutputPass.js';
 import { GTAOPass } from './vendor/GTAOPass.js';
 
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference:'high-performance' });
+const _q=new URLSearchParams(location.search);
+const MOBILE = !_q.has('ultra') && (_q.has('mobile') || matchMedia('(pointer:coarse)').matches || Math.min(innerWidth,innerHeight)<520);
+const LOWFX = MOBILE || _q.has('lowfx');
+const renderer = new THREE.WebGLRenderer({ antialias: !MOBILE, powerPreference:'high-performance' });
 renderer.setSize(innerWidth, innerHeight);
-renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
-renderer.shadowMap.enabled = !new URLSearchParams(location.search).has('lowfx');
+let dprCap = MOBILE ? 1.25 : 2; // phones ship DPR 3: cap hard, dynamic drop below if fps sags
+renderer.setPixelRatio(Math.min(devicePixelRatio, dprCap));
+renderer.shadowMap.enabled = !LOWFX; // mobile: no shadow pass at all (was ON before: bug)
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 renderer.toneMapping = THREE.AgXToneMapping; // Eevee/Blender default view transform
@@ -20,12 +24,11 @@ renderer.info.autoReset=false; // stats across composer passes
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color(0x4f7fa8);
-scene.fog = new THREE.Fog(0x4f7fa8, 42, 125); // hides chunk distance-cull pop-in
-const camera = new THREE.PerspectiveCamera(58, innerWidth/innerHeight, 0.1, 500);
+scene.fog = new THREE.Fog(0x4f7fa8, MOBILE?24:42, MOBILE?52:125); // hides chunk distance-cull pop-in
+const camera = new THREE.PerspectiveCamera(58, innerWidth/innerHeight, 0.1, MOBILE?160:500);
 // Cinematic bloom (DeepSeek advice): makes the ice Spinjitzu glow like Cycles emission
-const _q=new URLSearchParams(location.search); const LOWFX = _q.has('lowfx') || (matchMedia('(pointer:coarse)').matches && !_q.has('ultra')); // phones: auto light mode, ?ultra overrides
-const composer = new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth,innerHeight,{type:THREE.HalfFloatType,samples:LOWFX?0:4})); // HDR HalfFloat + MSAA
-composer.addPass(new RenderPass(scene, camera));
+const composer = LOWFX ? null : new EffectComposer(renderer, new THREE.WebGLRenderTarget(innerWidth,innerHeight,{type:THREE.HalfFloatType,samples:4})); // desktop HDR+MSAA+GTAO+bloom only
+if(composer) composer.addPass(new RenderPass(scene, camera));
 if(!LOWFX){ // real GTAO (approx GI): contact darkening in corners/crevices like Cycles AO
   const gtao=new GTAOPass(scene,camera,innerWidth,innerHeight);
   gtao.output=GTAOPass.OUTPUT.Default;
@@ -34,20 +37,18 @@ if(!LOWFX){ // real GTAO (approx GI): contact darkening in corners/crevices like
   gtao.blendIntensity=0.85;
   composer.addPass(gtao);
 }
-const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.35, 0.3, 0.85); // tuned: glow only on highlights/spin, no white wash
-composer.addPass(bloomPass);
-composer.addPass(new OutputPass());
+if(composer){ const bloomPass = new UnrealBloomPass(new THREE.Vector2(innerWidth, innerHeight), 0.35, 0.3, 0.85); composer.addPass(bloomPass); composer.addPass(new OutputPass()); }
 
 scene.add(new THREE.HemisphereLight(0xeaf6ff, 0x7a6248, 0.55));
 const sun = new THREE.DirectionalLight(0xfff2d8, 2.3);
-sun.position.set(35, 55, 25); sun.castShadow = true;
+sun.position.set(35, 55, 25); sun.castShadow = !LOWFX;
 sun.shadow.camera.left = sun.shadow.camera.bottom = -48;
 sun.shadow.camera.right = sun.shadow.camera.top = 48;
-sun.shadow.mapSize.set(LOWFX?1024:4096, LOWFX?1024:4096); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.03; sun.shadow.radius = 2;
+sun.shadow.mapSize.set(4096,4096); sun.shadow.bias = -0.0002; sun.shadow.normalBias = 0.03; sun.shadow.radius = 2;
 scene.add(sun);
 // ULTRA PBR environment: procedural sky gradient -> PMREM env map (reflections/AO-ish fill)
 {
-  const c=document.createElement('canvas'); c.width=512; c.height=256;
+  const c=document.createElement('canvas'); c.width=MOBILE?256:512; c.height=MOBILE?128:256;
   const g=c.getContext('2d'); const gr=g.createLinearGradient(0,0,0,256);
   gr.addColorStop(0,'#7db8e8'); gr.addColorStop(0.45,'#cfe8f7');
   gr.addColorStop(0.55,'#e8dcc4'); gr.addColorStop(1,'#6b5a44');
@@ -70,7 +71,7 @@ let heightmap=null, cityCx=0, cityCy=0;
 const cityChunks=[]; let chunksVisible=0, chunksTotal=0; // real street/step heights (fix sinking)
 // ground apron around the city + distant mountains
 const ground=new THREE.Mesh(new THREE.PlaneGeometry(420,420), mat(0x8f9a7a,1));
-ground.rotation.x=-Math.PI/2; ground.position.y=-0.03; ground.receiveShadow=true; scene.add(ground);
+ground.rotation.x=-Math.PI/2; ground.position.y=-0.03; ground.receiveShadow=!LOWFX; scene.add(ground);
 let seed=7; const rnd=()=>{seed=(seed*16807)%2147483647;return seed/2147483647;};
 for(let i=0;i<10;i++){
   const a=i/10*Math.PI*2, r=215+rnd()*45;
@@ -79,12 +80,31 @@ for(let i=0;i<10;i++){
 }
 const cityLoader = new GLTFLoader();
 cityLoader.setMeshoptDecoder(MeshoptDecoder);
+const CITY_PARTS = MOBILE ? ['city-mobile.part00','city-mobile.part01'] : ['city20.part00','city20.part01','city20.part02','city20.part03','city20.part04','city20.part05','city20.part06'];
+let loadDone=0, loadTotal=0;
+function setProgress(frac,label){
+  const bar=document.getElementById('loadbar'), txt=document.getElementById('loadtxt');
+  if(bar) bar.style.width=Math.round(frac*100)+'%';
+  if(txt) txt.textContent=label+' '+Math.round(frac*100)+'%';
+}
+async function fetchPart(name){
+  const r=await fetch('./assets/'+name); if(!r.ok) throw new Error(name);
+  const len=+r.headers.get('content-length')||0; loadTotal+=len;
+  const reader=r.body.getReader(); const chunks=[]; let got=0;
+  for(;;){ const {done,value}=await reader.read(); if(done) break;
+    chunks.push(value); got+=value.length; loadDone+=value.length;
+    if(loadTotal) setProgress(Math.min(0.92,loadDone/loadTotal*0.92),'Loading NINJAGO City…'); }
+  const buf=new Uint8Array(got); let o=0; for(const c of chunks){ buf.set(c,o); o+=c.length; }
+  return buf;
+}
 async function loadCityParts(){
-  const parts=['00','01','02','03','04','05','06']; const bufs=[];
-  for(const p of parts){ const r=await fetch('./assets/city20.part'+p); if(!r.ok) throw new Error('city part '+p); bufs.push(await r.arrayBuffer()); }
+  const bufs=await Promise.all(CITY_PARTS.map(fetchPart)); // parallel, not one-by-one
   const total=bufs.reduce((a,b)=>a+b.byteLength,0); const all=new Uint8Array(total); let off=0;
-  for(const b of bufs){ all.set(new Uint8Array(b),off); off+=b.byteLength; }
-  return cityLoader.parseAsync(all.buffer,'./assets/');
+  for(const b of bufs){ all.set(b,off); off+=b.byteLength; }
+  setProgress(0.95,'Building city…');
+  const gltf=await cityLoader.parseAsync(all.buffer,'./assets/');
+  setProgress(1,'Ready');
+  return gltf;
 }
 Promise.all([
   loadCityParts(),
@@ -96,21 +116,19 @@ Promise.all([
   city.scale.setScalar(CITY_SCALE);
   // glTF vertex = (blenderX, blenderZ, -blenderY); map blender (cx,cy,0) -> origin
   city.position.set(-cx*CITY_SCALE, 0, cy*CITY_SCALE);
-  const maxAniso=renderer.capabilities.getMaxAnisotropy();
+  const maxAniso=Math.min(renderer.capabilities.getMaxAnisotropy(), MOBILE?4:16);
   const physCache=new Map();
   const toPlastic=m=>{ // LEGO ABS plastic: clearcoat sheen over PBR base (Blender Principled look)
     if(physCache.has(m)) return physCache.get(m);
-    const p=new THREE.MeshPhysicalMaterial({
-      map:m.map||null, color:m.color, roughness:Math.min(m.roughness??0.32,0.38),
+    const base={ map:m.map||null, color:m.color, roughness:Math.min(m.roughness??0.32,0.38),
       metalness:m.metalness||0, transparent:!!m.transparent, opacity:m.opacity??1,
-      side:m.side, alphaTest:m.alphaTest||0,
-      clearcoat:m.transparent?0.15:0.6, clearcoatRoughness:0.32,
-      envMapIntensity:0.6, specularIntensity:0.9,
-    });
+      side:m.side, alphaTest:m.alphaTest||0, envMapIntensity:0.6 };
+    const p=MOBILE ? new THREE.MeshStandardMaterial(base) // clearcoat physical = heavy on phone GPUs
+      : new THREE.MeshPhysicalMaterial({...base, clearcoat:m.transparent?0.15:0.6, clearcoatRoughness:0.32, specularIntensity:0.9});
     if(p.map) p.map.anisotropy=maxAniso;
     physCache.set(m,p); return p;
   };
-  city.traverse(o=>{ if(o.isMesh){ o.castShadow=true; o.receiveShadow=true;
+  city.traverse(o=>{ if(o.isMesh){ o.castShadow=!LOWFX; o.receiveShadow=!LOWFX;
     o.material=Array.isArray(o.material)?o.material.map(toPlastic):toPlastic(o.material);
     // spatial chunk: tight bounds so frustum culling actually culls (POV only)
     o.geometry.computeBoundingBox(); o.geometry.computeBoundingSphere();
@@ -144,8 +162,8 @@ Promise.all([
       b.position.set((c.minX+c.maxX)/2,c.h/2,(c.minZ+c.maxZ)/2); scene.add(b);
     }
   }
-  window.__cityReady=true;
-}).catch(e=>{ console.error('city load failed', e); });
+  window.__cityReady=true; const _l=document.getElementById('loading'); if(_l&&window.__zaneReady) _l.remove();
+}).catch(e=>{ console.error('city load failed', e); const t=document.getElementById('loadtxt'); if(t)t.textContent='City failed: '+e.message; });
 
 // ---------- Zane ----------
 const player=new THREE.Group(); scene.add(player);
@@ -234,10 +252,10 @@ const particleMaterial=new THREE.ShaderMaterial({
 });
 new GLTFLoader().load('./assets/zane.glb',gltf=>{
   const model=gltf.scene; model.scale.setScalar(0.04);
-  model.traverse(o=>{ if(o.isMesh){o.castShadow=true;o.frustumCulled=false;
+  model.traverse(o=>{ if(o.isMesh){o.castShadow=!LOWFX;o.frustumCulled=false;
     const ms=Array.isArray(o.material)?o.material:[o.material];
     for(const m of ms){ if('envMapIntensity' in m) m.envMapIntensity=0.4;
-      if(m.map) m.map.anisotropy=renderer.capabilities.getMaxAnisotropy(); }
+      if(m.map) m.map.anisotropy=Math.min(renderer.capabilities.getMaxAnisotropy(),MOBILE?4:16); }
     for(const m of ms) if(m.name&&m.name.startsWith('yusif_')){
       o.castShadow=false; o.renderOrder=10;
       if(m.name.includes('particle')){
@@ -260,8 +278,8 @@ new GLTFLoader().load('./assets/zane.glb',gltf=>{
     if(actions[n]){ actions[n].setLoop(THREE.LoopOnce); actions[n].clampWhenFinished=true; }
   if(actions.Spinjitzu){ actions.Spinjitzu.setLoop(THREE.LoopRepeat,Infinity); actions.Spinjitzu.enabled=true; }
   play('Idle',0);
-  document.getElementById('loading').remove();
-},undefined,e=>{document.getElementById('loading').textContent='Failed: '+e.message;});
+  window.__zaneReady=true; const _l=document.getElementById('loading'); if(_l&&window.__cityReady) _l.remove();
+},undefined,e=>{const t=document.getElementById('loadtxt'); if(t)t.textContent='Failed: '+e.message;});
 
 // ---------- input / state ----------
 const keys={}; let vy=0, grounded=true, facing=Math.PI, lockT=0, lockSpeed=0, airJumps=0;
@@ -306,7 +324,7 @@ addEventListener('wheel',e=>{ camDist=THREE.MathUtils.clamp(camDist+e.deltaY*0.0
 let camDist=8;
 if(new URLSearchParams(location.search).has('face')){ camYaw=0; camPitch=0.12; camDist=2.6; }
 
-const clock=new THREE.Clock(); let cullTick=14; // cull on first frame
+const clock=new THREE.Clock(); let cullTick=14, ftEMA=16, ftTick=0; // cull on first frame
 let climbing=null;
 function nearestWall(){
   const p=player.position; let best=null;
@@ -354,6 +372,10 @@ function collide(p){
 function tick(){
   requestAnimationFrame(tick);
   const dt=Math.min(clock.getDelta(),0.05);
+  if(MOBILE){ ftEMA=ftEMA*0.95+dt*1000*0.05;
+    if((ftTick=(ftTick+1)%120)===0 && ftEMA>26 && dprCap>1.0){
+      dprCap=Math.max(1.0,dprCap-0.25); renderer.setPixelRatio(Math.min(devicePixelRatio,dprCap)); renderer.setSize(innerWidth,innerHeight);
+    } }
   const f=(keys.KeyW?1:0)-(keys.KeyS?1:0), r=(keys.KeyD?1:0)-(keys.KeyA?1:0);
   const moving=f!==0||r!==0;
   const ninja=keys.KeyN, running=keys.ShiftLeft||keys.ShiftRight;
@@ -440,17 +462,19 @@ function tick(){
   camera.lookAt(target);
   spinUniforms.uTime.value=performance.now()*0.001;
   // distance culling: raw chunks only within camera range (fog hides the edge)
-  if(cityChunks.length && (cullTick=(cullTick+1)%15)===0){
-    const R=LOWFX?42:52; chunksVisible=0;
+  if(cityChunks.length && (cullTick=(cullTick+1)%10)===0){
+    const R=MOBILE?36:52; chunksVisible=0;
     for(const o of cityChunks){
-      const d=o.userData.chunkCenter.distanceTo(camera.position)-o.userData.chunkRadius*0.35;
-      o.visible=d<R; if(o.visible) chunksVisible++;
+      const d=o.userData.chunkCenter.distanceTo(camera.position)-o.userData.chunkRadius*0.5;
+      // mobile LOD: small detail chunks vanish past 22u, big masses stay to 36u (fog covers edge)
+      o.visible = d<R && !(MOBILE && d>22 && o.userData.chunkRadius<1.6);
+      if(o.visible) chunksVisible++;
     }
     chunksTotal=cityChunks.length;
   }
   renderer.info.reset();
   if(LOWFX) renderer.render(scene,camera); else composer.render();
 }
-window.__game={renderer,player,colliders,keys,groundHeight,stats:()=>({calls:renderer.info.render.calls,tris:renderer.info.render.triangles,chunksVisible,chunksTotal}),actions:()=>actions,funnelObjs,state:()=>({grounded,climbing:!!climbing,current:current&&current.getClip().name,spinHeld:!!keys.KeyR,funnelVisible:funnelObjs.some(o=>o.visible),spinTime:actions.Spinjitzu?actions.Spinjitzu.time:null,spinRunning:actions.Spinjitzu?actions.Spinjitzu.isRunning():null}),setCam:(yaw,pitch,dist)=>{camYaw=yaw;camPitch=pitch;camDist=dist;},capture:()=>{if(LOWFX)renderer.render(scene,camera);else composer.render();return renderer.domElement.toDataURL('image/png');}};
+window.__game={renderer,player,colliders,keys,groundHeight,stats:()=>({calls:renderer.info.render.calls,tris:renderer.info.render.triangles,chunksVisible,chunksTotal,mobile:MOBILE,dpr:renderer.getPixelRatio(),shadow:renderer.shadowMap.enabled}),actions:()=>actions,funnelObjs,state:()=>({grounded,climbing:!!climbing,current:current&&current.getClip().name,spinHeld:!!keys.KeyR,funnelVisible:funnelObjs.some(o=>o.visible),spinTime:actions.Spinjitzu?actions.Spinjitzu.time:null,spinRunning:actions.Spinjitzu?actions.Spinjitzu.isRunning():null}),setCam:(yaw,pitch,dist)=>{camYaw=yaw;camPitch=pitch;camDist=dist;},capture:()=>{if(LOWFX)renderer.render(scene,camera);else composer.render();return renderer.domElement.toDataURL('image/png');}};
 tick();
-addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);composer.setSize(innerWidth,innerHeight);});
+addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);if(composer)composer.setSize(innerWidth,innerHeight);});
